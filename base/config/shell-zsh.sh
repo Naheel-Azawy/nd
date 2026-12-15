@@ -433,6 +433,19 @@ EOF
     fi
 
     zsh_init_plugins
+
+    # Enter on an empty line: draw a new prompt without leaving zle. Leaving it
+    # turns tty echo on while precmd runs, so a quick Enter prints a bare line.
+    accept_line_or_redraw() {
+        if [[ -z $BUFFER && $CONTEXT == start ]]; then zle -I
+        else zle prev-accept-line # zsh-abbr's, expands on Enter
+        fi
+    }
+    # guard: re-sourcing must not make the widget call itself
+    [[ $widgets[accept-line] == user:accept_line_or_redraw ]] ||
+        zle -A accept-line prev-accept-line
+    zle -N accept-line accept_line_or_redraw
+
     ssh_agent_init
     zsh_greeting
 }
