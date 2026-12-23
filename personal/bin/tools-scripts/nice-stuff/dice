@@ -86,7 +86,7 @@ mk_desktop() {
             echo "Type=Application"
             echo "Name=Dice"
             echo "Icon=$user_icon"
-            echo "Exec=gtrm -d 25x12 -p $me"
+            echo "Exec=ntrm term --popup --size=25x12c -e $me"
             echo "Categories=Web;Messaging"
         } > "$user_desktop"
     fi

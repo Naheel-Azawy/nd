@@ -8,7 +8,7 @@ case "$1" in
     -u) "$CTL" end ;;
     -m) "$CTL" begin ;;
     '')
-        gtrm -f -d 40x5 \
+        ntrm term --float --size=40x5c \
              -e sh -c "echo;echo;exec '$0' -m"
         ;;
 esac

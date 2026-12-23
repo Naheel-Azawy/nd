@@ -35,7 +35,7 @@ main() {
                 echo "$vms_libvirt"
                 echo 'Manage vbox'
                 echo 'Manage libvirt'
-            } | gmenu -l)
+            } | ntrm menu)
 
     [ "$choice" ] && case "$choice" in
         'Manage vbox')    virtualbox   ;;

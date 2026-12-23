@@ -1,0 +1,28 @@
+#!/bin/sh
+# Marks floating bspwm windows with _ND_FLOATING, which picom rounds.
+# picom cannot tell a floating window from a tiled one by itself.
+
+mark() {
+    if [ -n "$(bspc query -N -n "$1.floating")" ]; then
+        xprop -id "$1" -f _ND_FLOATING 32c -set _ND_FLOATING 1
+    else
+        xprop -id "$1" -remove _ND_FLOATING
+    fi 2>/dev/null
+}
+
+# one instance: a restarted bspwm runs this again
+pkill -u "$(id -u)" -xf 'bspc subscribe node_add node_state'
+
+bspc subscribe node_add node_state | {
+    for n in $(bspc query -N -n .window); do
+        mark "$n"
+    done
+    # node_add  monitor desktop ip node
+    # node_state monitor desktop node state on|off
+    while read -r event _ _ a b _; do
+        case "$event" in
+            node_add)   mark "$b" ;;
+            node_state) mark "$a" ;;
+        esac
+    done
+}

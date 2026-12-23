@@ -16,7 +16,9 @@ import importlib
 import importlib.util
 import importlib.machinery
 import argparse
+import shlex
 import random
+import stat
 
 def import_path(path):
     # https://stackoverflow.com/a/56090741/3825872
@@ -48,13 +50,12 @@ try:
     env_font_size = float(env_font.split(":size=")[1])
 except:
     env_font_size = 12
-icons_font_size = env_font_size * 1.333
 
 themes = {
     "awesome": {
         # https://fontawesome.com/icons
         # https://www.nerdfonts.com/font-downloads
-        "icons_font": f"CaskaydiaMono NF:size={icons_font_size}",
+        "icons_font": f"CaskaydiaMono NF:size={env_font_size}",
         "icons": {
             "exclamation": " ",
             "plug":        " ",
@@ -134,7 +135,7 @@ def find_theme():
 theme      = find_theme()
 icons_font = themes[theme]["icons_font"]
 icons      = themes[theme]["icons"]
-background = '#ff000000'
+background = '#000000'
 foreground = '#ffffff'
 
 # if a second clock needed
@@ -147,8 +148,24 @@ else:
 
 default_items = "workspaces program | clock | battery host"
 
-port_file = "/tmp/.nbarport"
-pid_file  = "/tmp/.nbarpid"
+# the control socket and the pid file live where only this user can write
+def runtime_dir():
+    base = os.getenv("XDG_RUNTIME_DIR")
+    if base and os.path.isdir(base):
+        return base
+    path = f"/tmp/nbar-{os.getuid()}"
+    try:
+        os.mkdir(path, 0o700)
+    except FileExistsError:
+        pass
+    st = os.lstat(path)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() \
+       or st.st_mode & 0o077:
+        sys.exit(f"bar: {path} is not a private directory")
+    return path
+
+sock_file = os.path.join(runtime_dir(), "nbar.sock")
+pid_file  = os.path.join(runtime_dir(), "nbar.pid")
 
 START_XBM = """
 #define start_width 18
@@ -163,18 +180,74 @@ static unsigned char start_bits[] = {
 argv = sys.argv
 HOME = os.getenv("HOME")
 
-def grep(pattern: str, filename: str, ignore_case: bool = False,
-         invert_match: bool = False, line_numbers: bool = False):
-    flags = re.IGNORECASE if ignore_case else 0
-    regex = re.compile(pattern, flags)
-    results = []
-    with open(filename, 'r') as file:
-        for lineno, line in enumerate(file, 1):
-            match = bool(regex.search(line))
-            if match != invert_match:
-                line_output = f"{lineno}:{line}" if line_numbers else line
-                results.append(line_output.rstrip('\n'))
-    return results
+# ---- ntrm protocol -----------------------------------------------------
+
+def clean(text):
+    """Text from outside (titles, files): no control characters, so it can
+    neither end a protocol line nor carry colors of its own"""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", text)
+
+def quote(value):
+    """A quoted value of the protocol: \\" and \\\\ are the only escapes"""
+    value = value.replace("\r", " ").replace("\n", " ")
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+def plain(text):
+    return re.sub(r"\x1b\[[0-9;]*m", "", text)
+
+def to_css(color):
+    """#RGB, #RRGGBB or #AARRGGBB (the form bar has always taken) as
+    #RRGGBB[AA]; None if it is none of these"""
+    color = (color or "").strip()
+    if not re.fullmatch(r"#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})", color):
+        return None
+    h = color[1:]
+    if len(h) == 3:
+        return "#" + "".join(c * 2 for c in h)
+    if len(h) == 8:
+        h = h[2:] + h[:2]
+        if h.endswith(("ff", "FF")):
+            h = h[:6]
+    return "#" + h
+
+def paint(text, fg=None, bg=None):
+    """SGR colors, which ntrm renders in item text"""
+    codes = []
+    for base, color in ((38, fg), (48, bg)):
+        if color:
+            r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+            codes.append(f"{base};2;{r};{g};{b}")
+    return f"\x1b[{';'.join(codes)}m{text}\x1b[0m" if codes else text
+
+class Part:
+    """A piece of a bar item: what it shows and what a click on it runs"""
+    def __init__(self, text="", cmd=None, icon=None, ellipsize=False,
+                 spacing=0):
+        # ellipsize: cut this one first when the bar is too narrow
+        self.ellipsize = ellipsize
+        # pixels between the characters
+        self.spacing = spacing
+        self.text = text
+        self.cmd  = cmd
+        self.icon = icon
+
+# how many parts an item can have; 1 if not listed
+PARTS = {"workspaces": 3, "program": 3, "start": 2}
+
+# the bar's height: 27 pixels at 12 points, as high as it was with lemonbar
+BAR_HEIGHT = round(env_font_size * 9 / 4)
+
+# the start menu, in the north-west corner just below the bar
+START_MENU = f"ntrm menu start --north --west --margin=0,{BAR_HEIGHT}"
+
+# a small menu at the pointer; `ntrm menu power' brings its own entries
+POWER_MENU = f"ntrm menu power --north --east --margin=0,{BAR_HEIGHT}"
+
+def popup(dims, command, title):
+    """A click command: a terminal of COLSxROWS running `command', closed by
+    Esc, Enter or a click elsewhere"""
+    return f"ntrm term --popup --transparent --size={dims}c" \
+        f" --title={shlex.quote(title)} -e sh -c {shlex.quote(command + '; read x')}&"
 
 def exec_lines_cb(argv, cb):
     popen = subprocess.Popen(argv,
@@ -281,7 +354,7 @@ class Battery:
 class WM:
     def __init__(self, callback, bar=None):
         try:
-            self.impl = wsw.init(output="lemonbar_circles_mini",
+            self.impl = wsw.init(output="circles",
                                  onchange=callback, bar=bar)
         except:
             self.impl = None
@@ -383,8 +456,25 @@ def fg2_from_fg1(fg1):
         avg *= 100
     return "#" + ("%02x" % int(avg)) * 3
 
+class Output:
+    """One ntrm window: `ntrm script', told only what changed"""
+    def __init__(self, stream, monitor, mini):
+        self.stream = stream
+        self.monitor = monitor
+        self.mini = mini
+        self.sent = {}
+
+    def send(self, lines):
+        if self.stream is None or not lines:
+            return
+        try:
+            self.stream.write("".join(l + "\n" for l in lines))
+            self.stream.flush()
+        except (BrokenPipeError, ValueError, OSError):
+            self.stream = None
+
 class BarBase:
-    def __init__(self, use_ascii=False, items=None, outs=[sys.stdout], minis=[False]):
+    def __init__(self, use_ascii=False, items=None, outputs=None):
         self.server = None
         self.ws_str = None # to be set from wsw
         self.a = use_ascii
@@ -394,15 +484,10 @@ class BarBase:
         self.wm = WM(self.run_wm_items, self)
         self.xtitle = XTitle(self.run_xtitle_items)
         self.battery_listener = Battery(self.run_battery_items)
-
-        man_path = "/usr/share/man/man1/lemonbar.1"
-        self.supports_dynamic_colors = bool(grep('.IX Header "PRE_FORMATTING"', man_path))
-        self.supports_icons = bool(grep('.IX Item "Ifilename"', man_path))
-
-        if len(minis) != len(outs):
-            minis = [False] * len(outs)
-        self.outs = outs
-        self.minis = minis
+        # None: print text to stdout
+        self.outputs = outputs
+        self.lock = threading.Lock()
+        self.commands = {} # item id -> what a click runs
 
         if items is not None:
             self.items_str = items
@@ -435,41 +520,96 @@ class BarBase:
         for i in self.items:
             print(i("name"), i("period"))
 
-    def render(self):
-        for i in range(len(self.outs)):
-            o    = self.outs[i]
-            mini = self.minis[i]
-            out = ""
-            if self.a:
-                items_out = []
-                for item in self.items:
-                    content = self.last[item("name")]
-                    if not content: continue
-                    items_out.append(content)
-                out += " | ".join(items_out)
-            else:
-                for place in self.items_map:
-                    out += f"%{{{place}}}"
-                    items_out = []
-                    for item in self.items_map[place]:
-                        if not mini or (mini and not item("big")):
-                            content = self.last[item("name")]
-                            if not content: continue
-                            items_out.append(content)
-                    out += "  ".join(items_out)
-                out += " "
-                if self.supports_dynamic_colors:
-                    out = f"%{{B{self.dbgc}}}%{{F{self.dfgc}}}%{{BEGIN}}" + out
+    def parts(self, item):
+        content = self.last.get(item("name"))
+        if not content:
+            return []
+        return content if isinstance(content, list) else [Part(content)]
 
-            o.write(out + "\n")
+    def lines(self, mini):
+        """The bar as {item id: protocol line}, always with the same ids in
+        the same order; what is not shown is an empty item"""
+        lines = {}
+        def put(ident, at, part, text=None):
+            text = part.text if text is None else text
+            line = f":: item {quote(text)} id={ident} at={at}"
+            if part.ellipsize:
+                line += " ellipsize=on"
+            if part.icon:
+                line += f" icon={quote(part.icon)}"
+            if part.spacing:
+                line += f" spacing={part.spacing}"
+            # only what a click does something for lights up
+            if not part.cmd:
+                line += " hover=off"
+            lines[ident] = line
+
+        for place, at in (("l", "left"), ("c", "center"), ("r", "right")):
+            first = True
+            for item in self.items_map[place]:
+                name = item("name")
+                parts = [] if mini and item("big") else self.parts(item)
+                # items are two spaces apart
+                put(f"sep.{name}", at, Part("  " if parts and not first else ""))
+                first = first and not parts
+                for k in range(PARTS.get(name, 1)):
+                    part = parts[k] if k < len(parts) else Part()
+                    # the spaces around a part are items of their own, so that
+                    # the highlight fits its text; a click on them still counts
+                    # (a space after an icon stays with it)
+                    text = part.text.rstrip(" ")
+                    if not part.icon:
+                        text = text.lstrip(" ")
+                    lead = part.text[:part.text.find(text)] if text else part.text
+                    tail = part.text[len(lead) + len(text):]
+                    for ident, piece in ((f"{name}.{k}.l", lead),
+                                         (f"{name}.{k}", text),
+                                         (f"{name}.{k}.r", tail)):
+                        if ident == f"{name}.{k}":
+                            put(ident, at, part, piece)
+                        else:
+                            put(ident, at, Part(), piece)
+                        self.commands[ident] = part.cmd
+        put("end", "right", Part(" "))
+        return lines
+
+    def render(self):
+        with self.lock:
+            self.render_locked()
+
+    def render_locked(self):
+        if self.outputs is None:
+            items_out = []
+            for item in self.items:
+                text = "".join(p.text for p in self.parts(item))
+                if text:
+                    items_out.append(plain(text))
+            sep = " | " if self.a else "  "
+            out = sep.join(items_out) + ("" if self.a else " ")
             try:
-                o.flush()
+                sys.stdout.write(out + "\n")
+                sys.stdout.flush()
             except BrokenPipeError:
-                exit(0)
+                os._exit(0)
+            return
+
+        for o in self.outputs:
+            lines = self.lines(o.mini)
+            changed = [l for k, l in lines.items() if o.sent.get(k) != l]
+            o.sent = lines
+            o.send(changed)
+
+    def set_colors(self):
+        for o in self.outputs or []:
+            o.send([f":: window bg={self.dbgc} fg={self.dfgc}"])
 
     def run_item(self, item):
         if item in self.items:
-            self.last[item("name")] = item()
+            try:
+                self.last[item("name")] = item()
+            except Exception as e:
+                # one broken item must not stop the bar
+                print(f"bar: {item('name')}: {e}", file=sys.stderr)
 
     async def run_periodic_item(self, item):
         if item not in self.items:
@@ -501,31 +641,39 @@ class BarBase:
 
     async def handle_connection(self, reader, writer):
         data = b""
-        while True:
+        while len(data) < 1024:
             tmp = await reader.read(1024)
             data += tmp
             if not tmp: break
-        data = data.decode().split("?")
-        cmd = data[0]
-        data = data[1]
+        cmd, _, data = data.decode(errors="replace").partition("?")
 
         if cmd == "hello":
             # connection will fail if not running
             # so no need to have any logic here
             pass
         elif cmd == "update":
-            item = getattr(self, data)
-            self.last[item("name")] = item()
+            # only items of the bar: the name is not looked up elsewhere
+            for item in self.items:
+                if item("name") == data:
+                    self.run_item(item)
+                    self.render()
+        elif cmd in ("update-bg", "update-fg") and to_css(data):
+            if cmd == "update-bg":
+                self.dbgc = to_css(data)
+            else:
+                self.dfgc = to_css(data)
+                self.dfgc2 = fg2_from_fg1(self.dfgc)
+            self.set_colors()
+            if self.wm.impl is not None:
+                self.wm.impl.prev_s = None
+                if self.wm.impl.workspaces:
+                    self.wm.update()
+            # items that carry the colors themselves
+            for item in self.items:
+                if item("name") in ("start", "battery", "battery_periodic"):
+                    self.run_item(item)
             self.render()
-        elif cmd == "update-bg":
-            self.dbgc = data
-            self.wm.update()
-            self.render()
-        elif cmd == "update-fg":
-            self.dfgc = data
-            self.dfgc2 = fg2_from_fg1(self.dfgc)
-            self.wm.update()
-            self.render()
+        writer.close()
 
     def init(self):
         for item in self.items:
@@ -556,13 +704,19 @@ class BarBase:
             if item("period") > 0:
                 coroutines.append(self.run_periodic_item(item))
 
-        # server
-        server = await asyncio.start_server(
-            self.handle_connection, "localhost", 0)
-        port = server.sockets[0].getsockname()[1]
-        with open(port_file, "w") as f:
-            f.write(str(port))
-        coroutines.append(server.serve_forever())
+        # server: a socket only this user can open
+        if self.outputs is not None:
+            try:
+                os.unlink(sock_file)
+            except FileNotFoundError:
+                pass
+            mask = os.umask(0o177)
+            try:
+                server = await asyncio.start_unix_server(
+                    self.handle_connection, sock_file)
+            finally:
+                os.umask(mask)
+            coroutines.append(server.serve_forever())
         self.tasks = asyncio.gather(*coroutines)
         try:
             await self.tasks
@@ -584,10 +738,11 @@ class Bar(BarBase):
         wmcmd = self.wm.impl.workspace_cmd
         count = len(self.wm.impl.workspaces)
         if count > 1:
-            ret =  f"%{{A:{wmcmd} prev&:}}<  %{{A}}"
-            ret += self.ws_str or ""
-            ret += f"%{{A:{wmcmd} next&:}}  >%{{A}}"
-            return ret
+            return [Part("<  ", f"{wmcmd} prev&"),
+                    Part(self.ws_str or "", "wm-msg ws-menu&",
+                         # apart, as lemonbar drew them
+                         spacing=round(env_font_size / 6)),
+                    Part("  >", f"{wmcmd} next&")]
         else:
             return None
 
@@ -600,26 +755,22 @@ class Bar(BarBase):
             max_title = 50 - int(len(self.wm.impl.workspaces) * 1.5)
         else:
             max_title = 80
-        title = self.wm.title
+        title = clean(self.wm.title)
         if len(title) > max_title:
             title = title[:max_title].strip() + "…"
-        if use_arabic:
+        # ntrm shapes and orders Arabic itself: only plain output needs it
+        if use_arabic and self.outputs is None:
             title = bidi.algorithm.get_display(
                 arabic_reshaper.reshape(title))
         if self.a:
             return title
+        elif title:
+            return [Part(icons["plus"] + " ",  "wm-msg workspace_new"),
+                    Part(icons["close"] + " ", "wm-msg window_nice_close"),
+                    Part(title,                "wm-msg program-menu&",
+                         ellipsize=True)]
         else:
-            out = ""
-            if title:
-                ad = "%{A:wm-msg workspace_new:}"     + icons["plus"]  + "%{A} "
-                cl = "%{A:wm-msg window_nice_close:}" + icons["close"] + "%{A} "
-                if self.wm.ic:
-                    ic = "%{I" + self.wm.ic + "} "
-                else:
-                    ic = ""
-                return ad + cl + ic + "%{A:wm-msg program-menu&:}" + title + "%{A}"
-            else:
-                return None
+            return None
 
     @item(period=1, big=True)
     def clock(self):
@@ -631,8 +782,7 @@ class Bar(BarBase):
         if self.a:
             return t
         else:
-            cmd = "gtrm --dims 68x35 -p 'ndg calendar'"
-            return f"%{{A:{cmd}&:}}{t}%{{A}}"
+            return [Part(t, popup("68x35", "ndg calendar", "calendar"))]
 
     @item(big=True)
     def battery(self):
@@ -655,6 +805,7 @@ class Bar(BarBase):
                     out_acs += icons["plug"]
 
         r = self.dfgc
+        percent, charging = 100, False
         # TODO: if multiple batteries in one machine, do not show warning until both are low
         for dev in devs["batteries"]:
             percent  = dev["percentage"]
@@ -686,14 +837,14 @@ class Bar(BarBase):
                 else:
                     out_batts += icons["battery100"]
 
-                out_batts += f" {percent}%% "
+                out_batts += f" {percent}% "
 
         for dev in devs["headsets"]:
             percent = dev["percentage"]
             if self.a:
                 out_heads += f"h{percent}%% "
             else:
-                out_heads += icons["bluetooth"] + f"{percent}%% "
+                out_heads += icons["bluetooth"] + f"{percent}% "
 
         out_acs   = out_acs.strip()
         out_batts = out_batts.strip()
@@ -702,12 +853,12 @@ class Bar(BarBase):
         out = f"{out_acs}{out_batts} {out_heads}".strip()
 
         if not self.a:
+            bg = None
             if percent <= 10 and not charging:
-                out = "%{B#FF0000} " + out + " %{B-}"
-            cmd = "gtrm --dims 75x3 -p 'watch -tn 1 acpi -i'"
-            out = f"%{{A:{cmd}&:}}{out}%{{A}}"
-            if r != self.dfgc:
-                out = f"%{{F{r}}}{out}%{{F-}}"
+                bg, out = "#FF0000", " " + out + " "
+            cmd = popup("75x3", "watch -tn 1 acpi -i", "battery")
+            fg = r if r != self.dfgc else None
+            return [Part(paint(out, fg, bg), cmd)] if out else None
 
         return out
 
@@ -744,7 +895,7 @@ class Bar(BarBase):
             return f"b{charging}{percent}%"
         else:
             out = ""
-            r = "-"
+            r = None
 
             if charging:
                 r = self.dfgc if percent >= 99 else '#FFD700'
@@ -770,15 +921,14 @@ class Bar(BarBase):
             else:
                 out += icons["battery100"]
 
-            out += f" {percent}%%"
+            out += f" {percent}%"
 
+            bg = None
             if percent <= 10 and not charging:
-                out = "%{B#FF0000} " + out + " %{B-}"
+                bg, out = "#FF0000", " " + out + " "
 
-            cmd = "gtrm --dims 75x3 -p 'watch -tn 1 acpi -i'"
-            out = f"%{{F{r}}}%{{A:{cmd}&:}}{out}%{{A}}%{{F-}}"
-
-            return out
+            cmd = popup("75x3", "watch -tn 1 acpi -i", "battery")
+            return [Part(paint(out, r, bg), cmd)]
 
     @item(period=5, big=True)
     def wifi(self):
@@ -786,6 +936,9 @@ class Bar(BarBase):
             with open("/proc/net/wireless") as f:
                 v = re.split(r"\s+", f.read().split("\n")[2])
                 iface = v[0][:-1]
+                # it goes into a shell command
+                if not re.fullmatch(r"[A-Za-z0-9_.-]+", iface):
+                    return None
                 v = int(float(v[2]))
                 if self.a:
                     return f"s{v}%"
@@ -798,9 +951,9 @@ class Bar(BarBase):
                         ic = icons["wifi2"]
                     else:
                         ic = icons["wifi1"]
-                    cmd = "gtrm --dims 120x20 -p 'nmcli con show; echo; " + \
-                        f"ip --color=always addr show dev {iface}'"
-                    return f"%{{A:{cmd}&:}}{ic} {v}%%%{{A}}"
+                    cmd = popup("120x20", "nmcli con show; echo; "
+                                f"ip --color=always addr show dev {iface}", "network")
+                    return [Part(f"{ic} {v}%", cmd)]
         except:
             pass
         return None
@@ -814,9 +967,8 @@ class Bar(BarBase):
         if self.a:
             return f"p{out}"
         else:
-            cmd = cfg + "prayer --gmenu"
-            return f"%{{A:{cmd}&:}} " + icons["prayer"] + \
-                f" {out}%{{A}}"
+            cmd = cfg + "prayer --ntrm"
+            return [Part(" " + icons["prayer"] + f" {clean(out)}", f"{cmd}&")]
 
     @item(period=30 * 60, big=True)
     def weather(self):
@@ -849,8 +1001,8 @@ class Bar(BarBase):
             if self.a:
                 return f"w{out}"
             else:
-                cmd = f"gtrm -p wttr --dims 63x28"
-                return f"%{{A:{cmd}&:}} " + icons["cloud"] + f" {out}%{{A}}"
+                cmd = popup("63x28", "wttr", "weather")
+                return [Part(" " + icons["cloud"] + f" {clean(out)}", cmd)]
 
         return None
 
@@ -871,46 +1023,39 @@ class Bar(BarBase):
         if self.a:
             return f"t{int(t)}°C"
         else:
-            out = ""
+            fg = None
             if percent > 90:
-                out += "%{F#FF0000}" + icons["temp90"]
+                fg, out = "#FF0000", icons["temp90"]
             elif percent > 50:
-                out += icons["temp50"]
+                out = icons["temp50"]
             elif percent > 40:
-                out += icons["temp40"]
+                out = icons["temp40"]
             else:
-                out += icons["temp30"]
-            out += f" {int(t)}°C %{{F-}}"
-            cmd = "gtrm --dims 65x19 -p 'watch -tn 1 sensors'"
-            return f"%{{A:{cmd}&:}}{out}%{{A}}"
+                out = icons["temp30"]
+            out += f" {int(t)}°C "
+            cmd = popup("65x19", "watch -tn 1 sensors", "temperature")
+            return [Part(paint(out, fg), cmd)]
 
     @item()
     def start(self):
         if self.a:
             return None
-        ret = "%{A:ndg start_menu&:}"
-        if self.supports_icons:
-            fpath = f"{HOME}/.cache/start.xbm"
-            if not os.path.exists(fpath):
-                with open(fpath, "w") as f:
-                    f.write(START_XBM)
-            ret += f" %{{I{fpath}}}"
-        ret += " Start%{A}"
-        return ret
+        cmd = f"{START_MENU}&"
+        return [Part(" ", cmd),
+                Part(" Start", cmd, start_icon(self.dfgc))]
 
     @item()
     def power(self):
-        return "%{A:gmenu power&:}" + icons["power"] + \
-            "%{A}" if not self.a else None
+        return [Part(icons["power"], f"{POWER_MENU}&")] if not self.a else None
 
     @item(big=True)
     def systray(self):
-        return "%{A:ndg systraytog&:}" + icons["more"] + \
-            "%{A}" if not self.a else None
+        return [Part(icons["more"], "ndg systraytog&")] if not self.a else None
 
     @item(big=True)
     def donno(self):
-        return "%{A:gtrm -p 'lolcowforune -p'&:}¯\\_(ツ)_/¯%{A}" \
+        return [Part("¯\\_(ツ)_/¯",
+                     popup("85x20", "lolcowforune -p", "lolcowforune"))] \
             if not self.a else None
 
     @item(big=True, period=3)
@@ -934,107 +1079,128 @@ class Bar(BarBase):
         except:
             # only show in touch screen devices
             return None
-        return "%{A:pkill onboard || onboard &:}" + icons["keyboard"] + "%{A}"
+        return [Part(icons["keyboard"], "pkill onboard || onboard &")]
 
-def lemon_kill():
+def start_icon(color):
+    """The start icon of START_XBM, as an image in the bar's text color"""
+    size = [int(n) for n in re.findall(r"_(?:width|height) (\d+)", START_XBM)]
+    bits = [int(b, 16) for b in re.findall(r"0x[0-9a-f]{2}", START_XBM)]
+    w, h = size
+    row = (w + 7) // 8
+    path = "".join(f"M{x} {y}h1v1h-1z" for y in range(h) for x in range(w)
+                   if bits[y * row + x // 8] >> (x % 8) & 1)
+    fpath = f"{HOME}/.cache/start-{color[1:7]}.svg"
+    if not os.path.exists(fpath):
+        os.makedirs(os.path.dirname(fpath), exist_ok=True)
+        with open(fpath, "w") as f:
+            f.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" '
+                    f'height="{h}"><path fill="{color[:7]}" d="{path}"/></svg>\n')
+    return fpath
+
+def bar_kill():
     if os.path.exists(pid_file):
-        with open(pid_file, "r") as f:
-            pid = int(f.read())
-            try:
-                sh.kill(pid)
-            except sh.ErrorReturnCode_1:
-                pass
+        try:
+            with open(pid_file, "r") as f:
+                os.kill(int(f.read()), signal.SIGTERM)
+        except (ValueError, ProcessLookupError, PermissionError):
+            pass
 
-def lemonbar():
-    lemon_kill()
+def ntrm_window(monitor):
+    """Start `ntrm script' as a bar on top of a monitor"""
+    env = dict(os.environ)
+    # ntrm takes "Family:size=N"
+    env["FONT_SIZE"] = f"{env_font.split(':')[0] or 'monospace'}:size={env_font_size}"
+    p = subprocess.Popen(["ntrm", "script", "--window"],
+                         stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE,
+                         env=env, encoding="utf-8", errors="replace")
+    # it closes when this process goes away, however it goes (on-eof)
+    setup = [f":: window dock=top size=100%x{BAR_HEIGHT} title=bar on-eof=close"
+             f" monitor={quote(monitor)} bg={background} fg={foreground}",
+             ":: set layout=bar gap=0 icon-size=18 ansi=on run=off"]
+    if icons_font is not None:
+        # lemonbar gave each icon the room it draws in
+        setup.append(f":: set symbol-font={quote(icons_font)}"
+                     f" symbol-pad={round(env_font_size / 4)}")
+    p.stdin.write("".join(l + "\n" for l in setup))
+    return p
+
+def handle_events(p, bar):
+    """`NAME N key=value...' and N value lines; a click runs its command"""
+    while header := p.stdout.readline():
+        words = header.split()
+        if len(words) < 2 or not words[1].isdigit():
+            continue
+        for _ in range(int(words[1])):
+            p.stdout.readline()
+        keys = dict(w.split("=", 1) for w in words[2:] if "=" in w)
+        # the first button only; the command comes from the bar, never the event
+        if words[0] == "click" and keys.get("button") == "1":
+            cmd = bar.commands.get(keys.get("id"))
+            if cmd:
+                os.system(cmd)
+
+def ntrm_bar():
+    bar_kill()
     with open(pid_file, "w") as f:
         f.write(str(os.getpid()))
 
     monitors = [o for o in xrandr.parse() if o["connected"] and o["geometry"]]
 
-    fonts = []
-    if env_font:
-        fonts += ["-f", env_font]
-    if icons_font is not None:
-        fonts += ["-f", icons_font]
-    fonts += [
-        "-f", "Kawkab Mono:pixelsize=12",
-        "-f", "Source Han Sans CN",
-        "-f", "DejaVu Sans Mono",
-    ]
-
-    args = ["lemonbar", "-B", background, "-F", foreground, "-a", "30"] + fonts
-
-    # map x,y values to geometries
+    # map x,y values to monitors
     # useful when multiple monitors start at the same point
     # the smallest w will be used in this case
-    xy2g = {}
+    xy2m = {}
     for mon in monitors:
         g = mon["geometry"]
         index = f"{g['x']},{g['y']}"
-        if index in xy2g:
-            if xy2g[index]['w'] > g['w']:
-                xy2g[index] = g
-        else:
-            xy2g[index] = g
+        if index not in xy2m or xy2m[index]["geometry"]["w"] > g["w"]:
+            xy2m[index] = mon
 
-    # looks like lemonbar sets geometries incorrectly
-    # https://github.com/LemonBoy/bar/issues/163
-    # hard-codding a special case for now...
-    # TODO: fix and/or cleanup somehow
-    fingerprint = ";".join(xy2g.keys())
-    if fingerprint == "0,1080;0,0;1920,0":
-        xy2g["1920,0"]['x'] = 1920 * 2
+    # start an ntrm window for each
+    windows = []
+    outputs = []
+    for mon in xy2m.values():
+        g = mon["geometry"]
+        p = ntrm_window(mon["name"])
+        windows.append(p)
+        outputs.append(Output(p.stdin, mon["name"], g["w"] < g["h"]))
 
-    # start a lemonbar process for each geometry
-    lemons = []
-    lemons_stdin = []
-    minis = []
-    for g in xy2g.values():
-        # print(["-g", f"{g['w']}x+{g['x']}+{g['y']}"])
-        lemonp = subprocess.Popen(args + ["-g", f"{g['w']}x+{g['x']}+{0}"],
-                                  stdin=subprocess.PIPE,
-                                  stdout=subprocess.PIPE,
-                                  universal_newlines=True)
-        lemons.append(lemonp)
-        lemons_stdin.append(lemonp.stdin)
-        minis.append(g['w'] < g['h'])
-
-        def lemon_output_handler():
-            for line in iter(lemonp.stdout.readline, ""):
-                os.system(line.strip())
-            lemonp.stdout.close()
-
-        threading.Thread(target=lemon_output_handler).start()
-
-    # but a single thread providing inputs to lemonbars
-    bar = Bar(items=None, outs=lemons_stdin, minis=minis)
+    # but a single thread providing inputs to them
+    bar = Bar(items=None, outputs=outputs)
+    for p in windows:
+        threading.Thread(target=handle_events, args=(p, bar), daemon=True).start()
     signal.signal(signal.SIGINT, lambda signal, frame: bar.stop())
-    threading.Thread(target=lambda: asyncio.run(bar.run())).start()
+    threading.Thread(target=lambda: asyncio.run(bar.run()), daemon=True).start()
 
-    for l in lemons:
-        l.wait()
+    for p in windows:
+        p.wait()
 
-    os.remove(pid_file)
+    try:
+        with open(pid_file) as f:
+            if f.read() == str(os.getpid()):
+                os.remove(pid_file)
+    except FileNotFoundError:
+        pass
+    # the item threads block on their programs
+    os._exit(0)
 
 async def send_cmd(cmd, arg=None):
     cmd = cmd.encode()
     arg = arg.encode() if arg else b""
-    with open(port_file, "r") as f:
-        try:
-            port = int(f.read())
-            reader, writer = await asyncio.open_connection("localhost", port)
-            writer.write(cmd + b"?" + arg)
-            await writer.drain()
-            writer.close()
-            await writer.wait_closed()
-            return 0
-        except:
-            return 1
+    try:
+        reader, writer = await asyncio.open_unix_connection(sock_file)
+        writer.write(cmd + b"?" + arg)
+        await writer.drain()
+        writer.close()
+        await writer.wait_closed()
+        return 0
+    except OSError:
+        return 1
 
 async def async_main(args):
     if args.kill:
-        lemon_kill()
+        bar_kill()
     elif args.is_running:
         return await send_cmd("hello")
     elif args.update:
@@ -1055,7 +1221,7 @@ async def async_main(args):
             bar.init()
             bar.render()
     else:
-        lemonbar()
+        ntrm_bar()
     return 0
 
 def main():

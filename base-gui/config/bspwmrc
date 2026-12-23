@@ -19,5 +19,7 @@ bspc config borderless_monocle true
 rules="$(nd path)/base-gui/config/bspwmrc-rules"
 bspc config external_rules_command "$rules"
 
+bspwm-corners &
+
 export BSPDD_NUM_REORDER=1
 bspdd daemon &

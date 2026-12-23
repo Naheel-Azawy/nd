@@ -73,7 +73,7 @@ main() {
     else
         dev=$(seq 0 2 "$last" |
                   xargs printf '/dev/video%s\n' |
-                  gmenu -l)
+                  ntrm menu)
     fi
 
     [ -e "$dev" ] || {
@@ -88,7 +88,7 @@ main() {
              echo 'Preview'
              echo 'Capture'
              echo 'Record'
-     } | gmenu -l)
+     } | ntrm menu)
     case "$opt" in
         'Preview')        preview "$dev" ;;
         'Capture')        capture "$dev" ;;

@@ -103,7 +103,7 @@ main() {
     if is_alive; then
         get_url
         choice=$(printf 'New window\nKill\nCancel\n' |
-                     gmenu -l -d '25%x20%' -p 'Jupyter is already running')
+                     ntrm menu --size=25%x20% --prompt='Jupyter is already running')
         case "$choice" in
             'New window') new_win ;;
             'Kill')       die     ;;

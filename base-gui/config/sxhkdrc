@@ -144,7 +144,7 @@ super+l
 
 # Power options
 super+shift+l
-	gmenu power
+	ntrm menu power
 
 # Display options
 super+p
@@ -156,7 +156,7 @@ super+shift+p
 
 # Clipboard manager
 super+shift+c
-	clipmenu --noparse
+	clipmenu
 
 # Unicode characters (copy to clipboard)
 super+u
@@ -200,7 +200,7 @@ alt+ctrl+Print
 
 # Show shortcuts help screen
 super+F1
-	kb-shortcuts-help | gmenu -l -d 'min(900, 90%)*max(70%, 600)'
+	kb-shortcuts-help | ntrm menu --size=900x70%
 
 # Show the system monitor
 super+grave
@@ -258,7 +258,7 @@ XF86AudioForward
 	ndg audio forward 10
 
 XF86PowerOff
-	gmenu power
+	ntrm menu power
 
 XF86Calculator
 	calc-float

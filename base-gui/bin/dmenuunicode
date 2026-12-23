@@ -3,13 +3,13 @@
 nd_dir=$(nd path)
 res=$(cat "$nd_dir/base-gui/data/symbols-"*.org |
           column -s '|' -o '|' -t -H 1,5 |
-          dmenu -i -l 20 | tr -d ' ')
+          ntrm menu --size=80%x50% --window --north | tr -d ' ')
 
 char=$(printf '%s' "$res" | cut -d'|' -f1)
 code=$(printf '%s' "$res" | cut -d'|' -f2)
 
 if [ -n "$char" ] && [ -n "$code" ]; then
-    res=$(printf '%s\n%s\n' "$char" "$code" | dmenu -i)
+    res=$(printf '%s\n%s\n' "$char" "$code" | ntrm menu)
 else
     res=$(printf '%s %s' "$char" "$code" | tr -d ' ')
 fi

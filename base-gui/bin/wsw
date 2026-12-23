@@ -170,79 +170,86 @@ def callback_ascii(wm, onchange):
         onchange(s)
         wm.prev_s = s
 
-def callback_lemonbar(wm, onchange):
-    s = ""
-    for ws in wm.workspaces:
-        if ws.focused:
-            s += "%{F#000000 B#ffffff}"
-        elif ws.visible:
-            s += "%{F#ffffff B#333333}"
-        elif ws.urgent:
-            s += "%{F#ffffff B#900000}"
-        else:
-            s += "%{F#ffffff B-}"
-        onclick = f"{wm.workspace_cmd} '{ws.name}' >/dev/null"
-        s += f"%{{A:{onclick}:}} "
-        s += ws.name
-        #.encode(encoding="ascii",errors="backslashreplace").decode()
-        s += " %{A}"
-    s += "%{F- B-}" # reset the colors
+def paint(text, fg, bg=None):
+    """SGR colors, which ntrm renders in item text"""
+    codes = []
+    for base, color in ((38, fg), (48, bg)):
+        if color:
+            r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+            codes.append(f"{base};2;{r};{g};{b}")
+    return f"\x1b[{';'.join(codes)}m{text}\x1b[0m"
 
-    if s != wm.prev_s:
-        onchange(s)
-        wm.prev_s = s
+def quote(value):
+    value = value.replace("\r", " ").replace("\n", " ")
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+def item(ident, text, run):
+    """A clickable item of the ntrm protocol"""
+    return f":: item {quote(text)} id={ident} run={quote(run)}"
+
+def switch_cmd(wm, ws):
+    # `run=' is split into words with double quotes, without a shell
+    name = ws.name.replace("\\", "\\\\").replace('"', '\\"')
+    return f'{wm.workspace_cmd} "{name}"'
 
 def mk_fg_clrs(wm):
-    fg1 = wm.bar.dfgc  if wm.bar else "#000000"
+    fg1 = wm.bar.dfgc  if wm.bar else "#ffffff"
     fg2 = wm.bar.dfgc2 if wm.bar else "#333333"
     return fg1, fg2
 
-def callback_lemonbar_circles(wm, onchange):
-    s = ""
+def circle_color(wm, ws):
     fg1, fg2 = mk_fg_clrs(wm)
-    for ws in wm.workspaces:
+    if ws.focused:
+        return fg1
+    if ws.visible:
+        return fg2
+    if ws.urgent:
+        return "#900000"
+    return fg1
+
+def emit(wm, onchange, s):
+    if s != wm.prev_s:
+        onchange(s)
+        wm.prev_s = s
+
+# the `ntrm*' outputs are whole updates of a bar view, ready to be piped:
+#   wsw ntrm | ntrm script --window --layout=bar --gap=0 --dock=top --ansi=on
+def callback_ntrm(wm, onchange):
+    lines = [":: clear"]
+    for i, ws in enumerate(wm.workspaces):
         if ws.focused:
-            fg = fg1
+            fg, bg = "#000000", "#ffffff"
         elif ws.visible:
-            fg = fg2
+            fg, bg = "#ffffff", "#333333"
         elif ws.urgent:
-            fg = "#900000"
+            fg, bg = "#ffffff", "#900000"
         else:
-            fg = fg1
-        s += f"%{{F{fg}}}"
-        onclick = f"{wm.workspace_cmd} '{ws.name}' >/dev/null"
-        s += f"%{{A:{onclick}:}} "
+            fg, bg = "#ffffff", None
+        lines.append(item(f"ws{i}", paint(f" {ws.name} ", fg, bg),
+                          switch_cmd(wm, ws)))
+    emit(wm, onchange, "\n".join(lines))
+
+def callback_ntrm_circles(wm, onchange):
+    lines = [":: clear"]
+    for i, ws in enumerate(wm.workspaces):
         circle = "⬤" if ws.focused or ws.visible or ws.urgent else "◯"
-        s += circle
-        s += " %{A}"
-    s += "%{F-}" # reset the colors
+        lines.append(item(f"ws{i}", paint(f" {circle} ", circle_color(wm, ws)),
+                          switch_cmd(wm, ws)))
+    emit(wm, onchange, "\n".join(lines))
 
-    if s != wm.prev_s:
-        onchange(s)
-        wm.prev_s = s
+def circles(wm):
+    """One dot per workspace, in color; used by bar"""
+    return "".join(
+        paint("●" if ws.focused or ws.visible or ws.urgent else "○",
+              circle_color(wm, ws))
+        for ws in wm.workspaces)
 
-def callback_lemonbar_circles_mini(wm, onchange):
-    onclick = "wm-msg ws-menu&"
-    s = f"%{{A:{onclick}:}}"
-    fg1, fg2 = mk_fg_clrs(wm)
-    for ws in wm.workspaces:
-        if ws.focused:
-            fg = fg1
-        elif ws.visible:
-            fg = fg2
-        elif ws.urgent:
-            fg = "#900000"
-        else:
-            fg = fg1
-        s += f"%{{F{fg}}}"
-        circle = "●" if ws.focused or ws.visible or ws.urgent else "○"
-        s += circle
-    s += "%{F-}" # reset the colors
-    s += "%{A}"
+def callback_circles(wm, onchange):
+    emit(wm, onchange, circles(wm))
 
-    if s != wm.prev_s:
-        onchange(s)
-        wm.prev_s = s
+def callback_ntrm_circles_mini(wm, onchange):
+    emit(wm, onchange,
+         ":: clear\n" + item("ws", circles(wm), "wm-msg ws-menu"))
 
 def callback_dunst(wm, onchange):
     u = "normal"
@@ -267,13 +274,14 @@ def callback_dunst(wm, onchange):
 callbacks = {
     "json":             callback_json,
     "ascii":            callback_ascii,
-    "lemonbar":         callback_lemonbar,
-    "lemonbar_circles": callback_lemonbar_circles,
-    "lemonbar_circles_mini": callback_lemonbar_circles_mini,
+    "ntrm":             callback_ntrm,
+    "ntrm_circles":     callback_ntrm_circles,
+    "ntrm_circles_mini": callback_ntrm_circles_mini,
+    "circles":          callback_circles,
     "dunst":            callback_dunst
 }
 
-def init(output="json", onchange=lambda s: print(s),
+def init(output="json", onchange=lambda s: print(s, flush=True),
          bar=None, use_lsd=False):
     callback = lambda ws: callbacks[output](ws, onchange)
     if use_lsd:

@@ -10,8 +10,7 @@ Note that this is a reconstruction of the previous old dotfiles to be more like 
 ** Main components
 - emacs
 - zsh
-- [[https://github.com/Naheel-Azawy/gtrm][gtrm]]
-- [[https://github.com/Naheel-Azawy/gmenu][gmenu]]
+- [[https://github.com/Naheel-Azawy/ntrm][ntrm]]
 - [[https://github.com/Naheel-Azawy/fmz][fmz]]
 - tmux everywhere ([[https://github.com/Naheel-Azawy/theterm][theterm]])
 - bspwm

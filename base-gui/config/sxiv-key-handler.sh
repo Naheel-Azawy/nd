@@ -47,7 +47,7 @@ export fx f # fmz compatibal
 
 choice="$1"
 [ "$1" = "C-x" ] && {
-    choice=$(echo "$LIST" | gmenu -l)
+    choice=$(echo "$LIST" | ntrm menu)
 }
 
 captiontxt() {
@@ -80,7 +80,7 @@ case "$choice" in
     "Open with" | "o")
         app=$(echo | mimeopen --ask "${files[0]}" 2>/dev/null |
                   sed -En 's/\s*(.+\)\s+.+)/\1/p'             |
-                  gmenu -l                                    |
+                  ntrm menu                                   |
                   sed -En 's/(.+)\).+/\1/p')
         echo "$app" | mimeopen --ask "${files[0]}" & ;;
 
@@ -122,8 +122,8 @@ case "$choice" in
             P="${#files[@]} files"
         fi
         R=$(printf "Trash\nDelete permanently\nCancel" |
-                gmenu -i 0 -c 3 -sb red -sf black -p "Delete $P?" \
-                      --dims 550x110 --nosearch --maxlbl 100)
+                ntrm menu --layout=grid --max-columns=3 --search=off \
+                     --size=550xfit --header="Delete $P?")
         case "$R" in
             Trash)   for f in "${files[@]}"; do gio trash "$f" || trash-put "$f"; done;;
             Delete*) for f in "${files[@]}"; do rm -f "$f";                       done;;

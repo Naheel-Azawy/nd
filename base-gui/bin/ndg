@@ -23,12 +23,13 @@ export QT_QPA_PLATFORMTHEME="qt5ct"
 #export QT_DEVICE_PIXEL_RATIO=1
 export QT_AUTO_SCREEN_SCALE_FACTOR=0
 #export QT_STYLE_OVERRIDE=adwaita-dark
-export CM_LAUNCHER=gmenu # for clipmenu
+export CM_LAUNCHER=nt-dmenu # for clipmenu
+export NTRM_SETTINGS_CMD='ndg settings' # "Settings" in the start menu
 export SXHKD_SHELL=dash
 export MOZ_USE_XINPUT2=1
 
 export TERMINAL='theterm'
-export THETERM_TERM='gtrm'
+export THETERM_TERM='ntrm'
 export FILE_MANAGER='fmz'
 export BROWSER='ndg browser'
 export READER='ndg reader'
@@ -325,7 +326,7 @@ display() {
                #     grep -v '^default' |
                #     awk -F'.' '{print $1}'
            })
-        sel=$(echo "$l" | gmenu --list -p 'Display options' --dims 300x350)
+        sel=$(echo "$l" | ntrm menu --prompt='Display options' --size=300x350)
     fi
 
     case "$sel" in
@@ -751,7 +752,8 @@ browser() {
 }
 
 floating_calc() {
-    env THETERM_TERM=gtrm theterm -s ignored-calc -a "-c -d 45x10" calc
+    env THETERM_TERM=ntrm theterm -s ignored-calc \
+        -a "--float --pos=cursor --size=45x10c" calc
 }
 
 calendar() {
@@ -870,7 +872,7 @@ compositor() {
 # ==== menus ====
 
 start_menu() {
-    gmenu apps
+    ntrm menu start
 }
 
 settings() {
@@ -879,19 +881,21 @@ settings() {
         i=$2
         e=$3
         exists "$(echo "$e" | cut -d ' ' -f1)" || return
-        printf '>>j {"name": "%s", "icon": "%s", "exec": "%s"}\n' "$n" "$i" "$e";
+        printf ':: item "%s" icon=%s,preferences-system,preferences-system-symbolic run="%s"\n' "$n" "$i" "$e"
     }
 
     {
-        i 'Network'   'nm-device-wired'           'nm-connection-editor'
+        printf ':: window size=fitxfit title=Settings\n'
+        printf ':: set layout=grid icon-size=48 max-columns=4 closes=window\n'
+        i 'Network'   'nm-device-wired,network-wired,network-workgroup'         'nm-connection-editor'
         i 'Hotspot'   'wihotspot'                 'wihotspot-gui'
-        i 'Bluetooth' 'blueman'                   'blueman-manager'
-        i 'Monitors'  'display'                   'ndg display'
+        i 'Bluetooth' 'blueman,bluetooth,bluetooth-active' 'blueman-manager'
+        i 'Monitors'  'display,video-display' 'ndg display'
         i 'Audio'     'audio-headset'             'pavucontrol'
         i 'Printer'   'printer'                   'system-config-printer'
         i 'GTK'       'preferences-desktop-theme' 'lxappearance'
         i 'Qt5'       'preferences-desktop-theme' 'qt5ct'
-    } | gmenu -p 'Settings' -h -i 48 -d 11ix7i
+    } | ntrm script --window >/dev/null
 }
 
 # ==== shortcuts ====

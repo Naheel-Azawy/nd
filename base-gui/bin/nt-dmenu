@@ -1,0 +1,15 @@
+#!/bin/sh
+
+# `ntrm menu' for programs that call their launcher as dmenu (clipmenu passes
+# -p PROMPT -l LINES)
+
+prompt=
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -p) if [ $# -gt 1 ]; then prompt=$2; shift; fi ;;
+        -l) if [ $# -gt 1 ]; then shift; fi ;;
+    esac
+    shift
+done
+
+exec ntrm menu --prompt="$prompt"

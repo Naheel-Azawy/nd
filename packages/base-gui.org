@@ -82,12 +82,15 @@
 | pacman | blueman                                  | bluetooth gui frontend                                           |
 | aur    | highlight-pointer                        | red pointer for presentations                                    |
 | pacman | vala                                     | Vala language                                                    |
-| pacman | vte3                                     | virtual terminal emulator for GTK                                |
+| pacman | vte4                                     | virtual terminal emulator for GTK4                               |
+| pacman | gtk4                                     | ntrm toolkit                                                     |
+| pacman | gtk4-layer-shell                         | ntrm placement and docking on Wayland                            |
+| pacman | webkitgtk-6.0                            | ntrm web view                                                    |
+| pacman | wayland                                  | ntrm window list on Wayland                                      |
 | pacman | libgee                                   | data structures for GObject                                      |
 | pacman | appmenu-gtk-module                       | needed for the hud menu                                          |
 | git    | https://github.com/Naheel-Azawy/dmenu    | runs commands and provides a UI for selection                    |
-| git    | https://github.com/Naheel-Azawy/gmenu    | GTK dmenu                                                        |
-| git    | https://github.com/Naheel-Azawy/gtrm     | GTK-VTE terminal                                                 |
+| git    | https://github.com/Naheel-Azawy/ntrm     | terminal, menus, launcher and bar windows                        |
 | aur    | linux-wifi-hotspot                       | WiFi hotspot                                                     |
 | pacman | pavucontrol                              | audio gui control                                                |
 | pacman | xcalib                                   | to invert screen colors                                          |

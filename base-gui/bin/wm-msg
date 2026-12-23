@@ -75,6 +75,9 @@ bspwm_workspace_monitor_next() {
 program_menu() {
     xdotool keyup Super_L
     title=$(xdotool getactivewindow getwindowname)
+    # a small menu at the pointer; type to filter only when hud adds to it
+    search=off
+    command -v hud >/dev/null && search=fuzzy
     items=$({
                echo 'Close'
                echo 'Toggle fullscreen'
@@ -92,14 +95,15 @@ program_menu() {
                    hud ls
                }
            })
-    choice=$(echo "$items" | gmenu -l -p "$title")
+    choice=$(echo "$items" | ntrm menu --pos=cursor --size=240xfit --solid \
+                                       --search="$search" --header="$title")
 
     case "$choice" in
-        "$title")                              ;;
-        'Close')             main window_close ;;
-        'Toggle fullscreen') main fullscreen   ;;
-        'Toggle float')      main float        ;;
-        'Toggle stick')      main stick        ;;
+        '')                                          ;;
+        'Close')             main window_close       ;;
+        'Toggle fullscreen') main fullscreen         ;;
+        'Toggle float')      main float              ;;
+        'Toggle stick')      main stick              ;;
         'Super down')        xdotool keydown Super_L ;;
         'Super up')          xdotool keyup   Super_L ;;
         'Move to...')
