@@ -130,6 +130,49 @@ ws_menu() {
     xgds "$@"
 }
 
+# ==== nice close ====
+
+# Asks what runs in the focused window to end. Fails if it cannot be asked
+nice_close() {
+    # Something drawn by ntrm (fmz, a menu) gets its keys from the window, not
+    # from tmux: what tmux sends would be read by nobody
+    pid=$(xdotool getwindowpid "$win" 2>/dev/null) &&
+        ntrm key --pid="$pid" ctrl-q esc 2>/dev/null && return
+
+    # The session, and what runs in it. The title alone is not enough: a
+    # program can name its tmux window, as fmz does after the folder
+    TMUX_SESSION='' CMD=''
+    if command -v theterm >/dev/null; then
+        eval "$(theterm --info)"
+    else
+        TMUX_SESSION=$(xdotool getwindowname "$win" |
+                           sed -rn 's/.* - tmux ([0-9]+):[0-9]+$/\1/p')
+    fi
+    case "$TMUX_SESSION" in
+        # named ones (like ignored-calc) stay and only lose their window
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    ts="=$TMUX_SESSION:"
+    state=$(tmux display-message -p -t "$ts" '#{pane_in_mode} #{pane_current_command}') || return 1
+    [ "${state%% *}" = 0 ] || { tmux send-keys -t "$ts" q; return; }
+
+    for c in "$CMD" "${state#* }"; do
+        case "$c" in
+            emacs*)
+                tmux send-keys -t "$ts" C-g C-g C-g
+                sleep .1
+                tmux send-keys -t "$ts" C-x C-c; return ;;
+            man|less|git|btop|htop|top)
+                tmux send-keys -t "$ts" q;       return ;;
+            watch)
+                tmux send-keys -t "$ts" C-c;     return ;;
+            alsamixer)
+                tmux send-keys -t "$ts" Escape;  return ;;
+        esac
+    done
+    tmux send-keys -t "$ts" C-q
+}
+
 # ==== main ====
 
 main() {
@@ -169,26 +212,8 @@ main() {
         esac
     fi
 
-    # try sending ctrl-q to tmux for nice_close
-    [ "$cmd" = window_nice_close ] && {
-        title=$(xdotool getwindowname "$win")
-        ts=$(echo "$title" | # tmux session
-                 sed -rn 's/.+ - tmux ([0-9]+):[0-9]+/\1/p')
-        [ -n "$ts" ] && case "$title" in
-            'emacs'*)
-                tmux send-keys -t "$ts" C-g C-g C-g
-                sleep .1
-                tmux send-keys -t "$ts" C-x C-c && return ;;
-            'man '*|'less '*|'git '*|'btop '*|'htop '*|'top '*|'[tmux] '*)
-                tmux send-keys -t "$ts" q && return ;;
-            'watch '*)
-                tmux send-keys -t "$ts" C-c && return ;;
-            'alsamixer '*)
-                tmux send-keys -t "$ts" ESCAPE && return ;;
-            *)
-                tmux send-keys -t "$ts" C-q && return
-        esac
-    }
+    # let the program end itself; if it cannot be asked, close its window
+    [ "$cmd" = window_nice_close ] && nice_close && return
     [ "$cmd" = window_nice_close ] && cmd=window_close
 
     # send window manager messages using i3-msg or bspc
