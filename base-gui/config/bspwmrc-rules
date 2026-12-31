@@ -21,7 +21,7 @@ case "$class" in
         Nm-connection-editor|\
         Wihotspot-gui|\
         pavucontrol|\
-        Arandr|\
+        nrandr|\
         Onboard|\
         Panther_launcher|\
         gnome-calculator|\

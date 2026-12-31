@@ -318,18 +318,13 @@ init_user() {
         lnnn "$HERE/base-gui/config/mpd.conf"            "$XDG_CONFIG_HOME/mpd/mpd.conf"
         lnnn "$HERE/base-gui/config/ncmpcpp.conf"        "$XDG_CONFIG_HOME/ncmpcpp/config"
         lnnn "$HERE/base-gui/config/ncmpcpp-bindings"    "$XDG_CONFIG_HOME/ncmpcpp/bindings"
-        lnnn "$HERE/base-gui/config/sxiv-key-handler.sh" "$XDG_CONFIG_HOME/sxiv/exec/key-handler"
-        lnnn "$HERE/base-gui/config/sxiv-image-info.sh"  "$XDG_CONFIG_HOME/sxiv/exec/image-info"
         lnnn "$HERE/base-gui/config/picom.conf"          "$XDG_CONFIG_HOME/picom.conf"
         lnnn "$HERE/base-gui/config/user-dirs.dirs"      "$XDG_CONFIG_HOME/user-dirs.dirs"
         lnnn "$HERE/base-gui/config/xinitrc.sh"          "$HOME/.xinitrc"
         lnnn "$HERE/base-gui/config/Xresources"          "$HOME/.Xresources"
         lnnn "$HERE/base-gui/config/gtk-icons.theme"     "$HOME/.icons/default/index.theme"
-        lnnn "$HERE/base-gui/config/gtk3-settings.ini"   "$XDG_CONFIG_HOME/gtk-3.0/settings.ini"
-        lnnn "$HERE/base-gui/config/gtk3.css"            "$XDG_CONFIG_HOME/gtk-3.0/gtk.css"
-        lnnn "$HERE/base-gui/config/gtk2rc"              "$HOME/.gtkrc-2.0"
         lnnn "$HERE/base-gui/config/sxhkdrc"             "$XDG_CONFIG_HOME/sxhkd/sxhkdrc"
-        run create_if_not_there "$XDG_CONFIG_HOME/automonrc.sh" ". $HERE/base-gui/config/automonrc.sh"
+        run create_if_not_there "$XDG_CONFIG_HOME/nrandr/hooks.sh" ". $HERE/base-gui/config/nrandr-hooks.sh"
 
         info 'Setting keyboard theme'
         run sh "$HERE/base-gui/config/onboard-gsettings.sh" # TODO: any cleaner way?

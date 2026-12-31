@@ -17,12 +17,10 @@ export FONT="$FONT_MONO"
 export FONT_SIZE_NUM=12
 export FONT_SIZE="${FONT_MONO}:size=$FONT_SIZE_NUM" # changed later
 
-export GTK_THEME="Adwaita:dark"
 export DESKTOP_SESSION=gnome
 export QT_QPA_PLATFORMTHEME="qt5ct"
 #export QT_DEVICE_PIXEL_RATIO=1
 export QT_AUTO_SCREEN_SCALE_FACTOR=0
-#export QT_STYLE_OVERRIDE=adwaita-dark
 export CM_LAUNCHER=nt-dmenu # for clipmenu
 export NTRM_SETTINGS_CMD='ndg settings' # "Settings" in the start menu
 export SXHKD_SHELL=dash
@@ -303,46 +301,10 @@ picom_invert_window() {
 
 display() {
     if [ "$1" = '-d' ]; then
-        sel='Auto'
+        nrandr auto
     else
-        l=$({
-               echo 'Auto'
-               echo 'Mirror'
-               echo 'Extend'
-               echo 'Edit screen layout'
-               exists xcalib &&
-                   echo 'Invert screen colors'
-               pgrep picom >/dev/null &&
-                   echo 'Invert window class colors'
-               exists redshift && {
-                   echo 'Temperature: 6500  Default'
-                   echo 'Temperature: 5000  Warm'
-                   echo 'Temperature: 9000  Cool'
-                   echo 'Temperature: 2000  Extra Warm'
-                   echo 'Temperature: 20000 Extra Cool'
-               }
-
-               # find "$HOME/.screenlayout" -type f -exec basename '{}' \; |
-               #     grep -v '^default' |
-               #     awk -F'.' '{print $1}'
-           })
-        sel=$(echo "$l" | ntrm menu --prompt='Display options' --size=300x350)
+        nrandr
     fi
-
-    case "$sel" in
-        '') ;;
-        Auto)   automon auto            ;;
-        Mirror) automon mirror          ;;
-        Extend) automon extend          ;;
-        Edit*)  arandr; wallpaper reset ;;
-        'Invert screen'*) xcalib -invert -alter ;;
-        'Invert window'*) picom_invert_window   ;;
-        Temperature*)
-            sel=$(echo "$sel" | awk '{print $2}')
-            [ "$sel" ] && redshift -P -O "${sel}K" ;;
-        *)
-            sh "$D/${sel}.sh"; wallpaper reset ;;
-    esac
 }
 
 # ==== battery ====
@@ -621,19 +583,8 @@ lockscreen_unlock() {
     pkill $lock_bin
 }
 
-automon_cache=~/.cache/automon/xrandr # TODO: cleanup with automon
-
-xrandr_wrapper() {
-    automon_cache=~/.cache/automon/xrandr
-    if [ -f "$automon_cache" ]; then
-        cat "$automon_cache"
-    else
-        xrandr
-    fi
-}
-
 mon_prim_y_offset() {
-    y=$(xrandr_wrapper |
+    y=$(nrandr query |
             awk '/primary/ { match($0, /\+([0-9]+)\+([0-9]+)/, a); print a[2]; exit }')
     echo "${y:-0}"
 }
@@ -1015,8 +966,8 @@ org.onboard.theme-settings key-label-font'
     autostart edit daemon                   # emacs daemon
     autostart compositor start              # compositor
     autostart wallpaper reset               # wallpaper
-    autostart automon daemon                # automatic monitor config
-    autostart automon auto --no-notif       # set monitors and starts the bar
+    autostart nrandr daemon                 # automatic monitor config
+    autostart nrandr auto --no-notif        # set monitors and starts the bar
     autostart lang us                       # set language to 'us' and runs xmodmap
     autostart fmz --mount-monitor           # automatically mount drives
     autostart mount-private                 # mount encfs private directory
@@ -1099,6 +1050,7 @@ list() {
     echo floating_calc
     echo calendar
     echo display
+    echo picom_invert_window
     echo lang
     echo lockscreen
     echo lockscreen_daemon

@@ -18,7 +18,9 @@
 | pacman | ttf-cascadia-mono-nerd                   | an even cooler monospaced font                                   |
 | aur    | ttf-sil-kawkab-mono                      | Arabic mono font                                                 |
 | pacman | ttf-dejavu                               | good backup font                                                 |
-| pacman | arandr                                   | UI for screen adjustment                                         |
+| pacman | xorg-xrandr                              | configures the displays                                          |
+| pacman | libadwaita                               | nrandr toolkit                                                   |
+| git    | https://github.com/Naheel-Azawy/nrandr   | display arrangement, layouts and colors                          |
 | pacman | picom                                    | for transparency and removing screen-tearing                     |
 | pacman | dunst                                    | suckless notification system                                     |
 | pacman | feh                                      | a minimal image viewer (used to set wallpaper)                   |
@@ -29,7 +31,6 @@
 | pacman | gnome-themes-extra                       | gives the dark GTK theme                                         |
 | pacman | glib2                                    | just to be sure that gsettings is there                          |
 | pacman | gnome-settings-daemon                    | settings daemon for better desktop integration                   |
-| git    | https://github.com/Naheel-Azawy/lemonbar | status bar                                                       |
 | pacman | stalonetray                              | a standalone system tray                                         |
 | aur    | i3lock-color                             | screen lock                                                      |
 | pacman | mpv                                      | patrician's choice video/gif player                              |
@@ -89,10 +90,8 @@
 | pacman | wayland                                  | ntrm window list on Wayland                                      |
 | pacman | libgee                                   | data structures for GObject                                      |
 | pacman | appmenu-gtk-module                       | needed for the hud menu                                          |
-| git    | https://github.com/Naheel-Azawy/dmenu    | runs commands and provides a UI for selection                    |
 | git    | https://github.com/Naheel-Azawy/ntrm     | terminal, menus, launcher and bar windows                        |
+| git    | https://github.com/Naheel-Azawy/nthm     | default theme                                                     |
 | aur    | linux-wifi-hotspot                       | WiFi hotspot                                                     |
 | pacman | pavucontrol                              | audio gui control                                                |
-| pacman | xcalib                                   | to invert screen colors                                          |
-| pacman | redshift                                 | adjusts screen temperature                                       |
 | git    | https://github.com/Naheel-Azawy/prayer   | CLI prayer time                                                  |

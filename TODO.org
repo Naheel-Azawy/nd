@@ -1,14 +1,4 @@
-- [ ] bar
-  + [ ] shell rc
-  + [ ] rewrite in c/c++
-  + [ ] put in a separate repo
-  + [ ] integrate with lemonbar?
-- [-] automon
-  - [X] improve a bit
-  - [ ] lowpass increase speed?
-  - [ ] put in a separate repo
 - [ ] font
   - [ ] make changes dynamic
     I think only gtk and xrdb, which can change
-- [X] desktop switcher
 - [ ] ndg autostart into init-like start, restart, stop, etc

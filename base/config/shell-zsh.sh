@@ -15,8 +15,6 @@ SHELL=$(command -v zsh)
 XDG_CONFIG_HOME=${XDG_CONFIG_HOME:-$HOME/.config}
 XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
 
-export GTK_THEME="Adwaita:dark" # TODO: remove from here
-
 # https://askubuntu.com/a/634573
 ssh_agent_start() {
     ps -ef | grep "$SSH_AGENT_PID" | grep ssh-agent$ > /dev/null &&
@@ -149,15 +147,16 @@ zsh_init_interactive() {
     }
 
     fmz() {
-        tmp=$(mktemp)
-        cwd="$PWD"
-        cd || return 1
-        env -C "$cwd" fmz --cd "$tmp" "$@"
+        tmp=$(mktemp) || return 1
+        was=$PWD old=$OLDPWD
+        cd /
+        (cd "$was" && command fmz --cd "$tmp" "$@")
         res=$(tail -n 1 "$tmp")
-        if [ -d "$res" ] && [ "$res" != "$cwd" ]; then
+        cd "$was" 2>/dev/null && OLDPWD=$old
+        if [ -d "$res" ] && [ "$res" != "$PWD" ]; then
             echo cd "$res"
+            cd "$res" || return 1
         fi
-        cd "$res" || cd "$cwd" || return 1
         rm "$tmp"
     }
 
@@ -432,6 +431,9 @@ abbr tf='pyenv_init && pyenv activate tf'
 EOF
     fi
 
+    if exists ntrm; then
+        eval "$(ntrm shell-lib)"
+    fi
     zsh_init_plugins
 
     # Enter on an empty line: draw a new prompt without leaving zle. Leaving it

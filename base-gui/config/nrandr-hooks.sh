@@ -1,23 +1,11 @@
 
 focused_desktop=
 
-xrandr_cache=~/.cache/automon/xrandr
-
-xrandr_cache_mk() {
-    mkdir -p "$(dirname "$xrandr_cache")"
-    xrandr > "$xrandr_cache"
-}
-
-xrandr_wrapper() {
-    cat "$xrandr_cache"
-}
-
 pre() {
     focused_desktop=$(bspc query -D -d .focused --names)
 }
 
 post() {
-    xrandr_cache_mk
     run_if_exists ndg wallpaper reset
     run_if_exists ndg bar &
     rearrange_desktops
@@ -26,9 +14,9 @@ post() {
     run_if_exists ndg systrayinit
 }
 
-# TODO: move this to bspdd and cleanup caching with ndg
+# TODO: move this to bspdd
 rearrange_desktops() {
-    xr=$(xrandr_wrapper)
+    xr=$(nrandr query)
     mons=$(echo "$xr" |
                sed -rn 's/(.+) connected(.*) ([0-9]+)x([0-9]+)\+([0-9]+)\+([0-9]+).+/\5 \1\2/p' |
                sort -n | cut -d ' ' -f2- | nl)
@@ -70,8 +58,3 @@ rearrange_desktops() {
         run bspc desktop -f "$focused_desktop"
     fi
 }
-
-# cfg_saved="$DOTFILES_DIR/configs/automonrc-saved.sh"
-# [ -e "$cfg_saved" ] && . "$cfg_saved"
-# TODO: move automon to another project and better handle saved configs
-#       for now, just add saved ones to the user's config
